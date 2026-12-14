@@ -59,13 +59,24 @@ export class VaultAIService {
   }
 
   private async execute(request: CompletionRequest): Promise<CompletionResult> {
+    // Validate before anything leaves the device, and before the honest
+    // unavailable answer: an empty note is the caller's bug either way.
+    if (!request.note?.id?.trim()) throw new VaultAIError('INVALID_REQUEST', 'A note ID is required')
+    if (!request.note.text?.trim()) throw new VaultAIError('INVALID_REQUEST', 'The note has no text to work on')
     if (!this.provider) throw new VaultAIError('AI_PROVIDER_UNAVAILABLE', 'AI provider unavailable')
+    let result: CompletionResult
     try {
-      return await this.provider.complete(request)
+      result = await this.provider.complete(request)
     } catch (error) {
       if (error instanceof VaultAIError) throw error
-      throw new VaultAIError('PROVIDER_FAILED', error instanceof Error ? error.message : 'AI provider failed')
+      // Never surface a provider's raw error: it can echo the private note
+      // text or request credentials back into UI and logs.
+      throw new VaultAIError('PROVIDER_FAILED', 'AI provider failed')
     }
+    if (!result || typeof result.text !== 'string' || !result.providerId || !result.modelId) {
+      throw new VaultAIError('PROVIDER_FAILED', 'AI provider returned a malformed result')
+    }
+    return result
   }
 }
 

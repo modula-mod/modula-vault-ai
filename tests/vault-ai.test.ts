@@ -71,3 +71,19 @@ describe('Vault AI Greenfield engine declaration', () => {
     expect(JSON.stringify(manifest)).not.toMatch(/vault-ai\.modula\.digital|remoteHttp|providerApiKey|providerUrl/)
   })
 })
+
+describe('request validation and provider failure honesty', () => {
+  it('rejects empty notes before any provider call', async () => {
+    await expect(new VaultAIService().summarise({id: 'n1', title: 'T', text: '  '})).rejects.toMatchObject({code: 'INVALID_REQUEST'})
+    await expect(new VaultAIService().summarise({id: ' ', title: 'T', text: 'body'})).rejects.toMatchObject({code: 'INVALID_REQUEST'})
+  })
+  it('does not leak a provider raw error (it can echo note text)', async () => {
+    const leaky = {complete: async () => { throw new Error('SECRET NOTE TEXT + key') }}
+    await expect(new VaultAIService(leaky).summarise(note)).rejects.toThrow('AI provider failed')
+    await expect(new VaultAIService(leaky).summarise(note)).rejects.not.toThrow(/SECRET/)
+  })
+  it('rejects a malformed provider result instead of rendering it', async () => {
+    const bad = {complete: async () => ({text: 42}) as never}
+    await expect(new VaultAIService(bad).summarise(note)).rejects.toMatchObject({code: 'PROVIDER_FAILED'})
+  })
+})
